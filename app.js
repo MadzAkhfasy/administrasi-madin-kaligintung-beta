@@ -3510,7 +3510,7 @@ function renderControlDashboard(data) {
   if (!box) return;
   const row = (name, action, studentId, classId) => {
     const actionButton = action === "attendance"
-      ? '<button type="button" class="control-action-btn" data-control-action="attendance" data-student-id="" data-class-id="' + (classId || "") + '">Buka Absensi →</button>'
+      ? '<button type="button" class="control-action-btn control-icon-btn" aria-label="Buka absensi ' + esc(name) + '" title="Buka Absensi" data-control-action="attendance" data-student-id="" data-class-id="' + (classId || "") + '"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h5M8 15h3"/><path d="m15 15 2 2 4-4"/></svg></button>'
       : '<button type="button" class="control-action-btn control-icon-btn" aria-label="Perbaiki data ' + esc(name) + '" title="Perbaiki" data-control-action="' + action + '" data-student-id="' + (studentId || "") + '" data-class-id="' + (classId || "") + '"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>';
     return '<div class="control-list-row"><span>' + esc(name) + '</span>' + actionButton + '</div>';
   };
