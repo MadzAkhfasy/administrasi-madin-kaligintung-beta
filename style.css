@@ -5629,6 +5629,7 @@ font-size: 19px;
 .control-summary-card.is-good{background:#f2faf4}
 .control-detail-card{margin-top:12px}
 .control-list-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid #e8eee9;font-size:13px}
+.control-row-detail{display:block;margin-top:3px;color:#78857d;font-size:11px;font-weight:500}
 .control-list-row:last-child{border-bottom:0}
 .control-updated{font-size:11px;margin:12px 2px}
 @media(min-width:600px){.control-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
