@@ -3439,7 +3439,53 @@ async function loadControlDashboard(force = false) {
     const assessedWriting = new Set(writingRows.map(a => a.studentId));
     const missingReading = activeStudents.filter(s => !assessedReading.has(s.id));
     const missingWriting = activeStudents.filter(s => !assessedWriting.has(s.id));
-    controlDashboardCache = {loadedAt:Date.now(),date,month,activeCount:activeStudents.length,incomplete,pendingClasses,missingReading,missingWriting};
+
+    // Perkembangan membaca: halaman tertinggi yang memiliki hasil penilaian pada bulan berjalan.
+    const readingFarthestPage = new Map();
+    readingRows.forEach(record => {
+      const page = Number(record.page) || 0;
+      if (record.studentId && page > (readingFarthestPage.get(record.studentId) || 0)) {
+        readingFarthestPage.set(record.studentId, page);
+      }
+    });
+    const readingProgress = activeStudents
+      .filter(student => readingFarthestPage.has(student.id))
+      .map(student => ({...student, farthestPage: readingFarthestPage.get(student.id)}));
+
+    // Target menulis tetap mengikuti pembagian tiga bulan yang sudah disepakati.
+    const writingTargetByClass = {
+      "Kelas Jilid Pemula": [[1,16],[17,32],[33,48]],
+      "Kelas Jilid 1": [[1,15],[16,30],[31,44]],
+      "Kelas Jilid 2": [[1,14],[15,28],[29,43]],
+      "Kelas Jilid 3": [[1,15],[16,30],[31,44]],
+      "Kelas Jilid 4": [[1,15],[16,30],[31,45]],
+      "Kelas Jilid 5": [[1,16],[17,31],[32,46]]
+    };
+    const monthParts = month.split("-").map(Number);
+    const monthOffset = (monthParts[0] - 2026) * 12 + monthParts[1] - 11;
+    const writingTargetProgress = monthOffset >= 0 && monthOffset < 3
+      ? activeStudents.map(student => {
+          const className = clsName(student.classId);
+          const target = writingTargetByClass[className]?.[monthOffset];
+          if (!target) return null;
+          const requiredPages = target[1] - target[0] + 1;
+          const completedPages = new Set(writingRows
+            .filter(record => record.studentId === student.id)
+            .map(record => Number(record.page))
+            .filter(page => page >= target[0] && page <= target[1]));
+          return {...student, targetStart:target[0], targetEnd:target[1],
+            completedCount:completedPages.size, requiredPages,
+            isTargetComplete:completedPages.size >= requiredPages};
+        }).filter(Boolean)
+      : null;
+    const writingTargetIncomplete = writingTargetProgress
+      ? writingTargetProgress.filter(student => !student.isTargetComplete)
+      : [];
+    const writingTargetComplete = writingTargetProgress
+      ? writingTargetProgress.filter(student => student.isTargetComplete)
+      : [];
+
+    controlDashboardCache = {loadedAt:Date.now(),date,month,activeCount:activeStudents.length,incomplete,pendingClasses,missingReading,missingWriting,readingProgress,writingTargetProgress,writingTargetIncomplete,writingTargetComplete};
     renderControlDashboard(controlDashboardCache);
   } catch (error) {
     console.error("Dashboard kontrol gagal dimuat:", error);
@@ -3508,11 +3554,11 @@ function openControlFollowUp(action, studentId, classId) {
 function renderControlDashboard(data) {
   const box = $("controlDashboardContent");
   if (!box) return;
-  const row = (name, action, studentId, classId) => {
+  const row = (name, action, studentId, classId, detail = "") => {
     const actionButton = action === "attendance"
       ? '<button type="button" class="control-action-btn control-icon-btn" aria-label="Buka absensi ' + esc(name) + '" title="Buka Absensi" data-control-action="attendance" data-student-id="" data-class-id="' + (classId || "") + '"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h5M8 15h3"/><path d="m15 15 2 2 4-4"/></svg></button>'
       : '<button type="button" class="control-action-btn control-icon-btn" aria-label="Perbaiki data ' + esc(name) + '" title="Perbaiki" data-control-action="' + action + '" data-student-id="' + (studentId || "") + '" data-class-id="' + (classId || "") + '"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg></button>';
-    return '<div class="control-list-row"><span>' + esc(name) + '</span>' + actionButton + '</div>';
+    return '<div class="control-list-row"><span>' + esc(name) + (detail ? '<small class="control-row-detail">' + esc(detail) + '</small>' : '') + '</span>' + actionButton + '</div>';
   };
   const studentRows = (list, action) => {
     if (!list.length) return '<p class="muted">Tidak ada santri yang perlu ditindaklanjuti.</p>';
@@ -3531,6 +3577,22 @@ function renderControlDashboard(data) {
     ).join("");
   };
   const classRows = list => list.length ? list.map(c => row(c.name, "attendance", "", c.id)).join("") : '<p class="muted">Semua kelas terjadwal sudah mengisi absensi.</p>';
+  const progressRows = (list, action, detailFor) => {
+    if (!list.length) return '<p class="muted">Belum ada data perkembangan pada bulan ini.</p>';
+    const grouped = new Map();
+    list.forEach(student => {
+      const classId = student.classId || "__unknown__";
+      if (!grouped.has(classId)) grouped.set(classId, []);
+      grouped.get(classId).push(student);
+    });
+    const orderedGroups = classes.filter(cls => grouped.has(cls.id)).map(cls => [cls.id, cls.name || "Kelas tanpa nama", grouped.get(cls.id)]);
+    if (grouped.has("__unknown__")) orderedGroups.push(["", "Kelas belum terdata", grouped.get("__unknown__")]);
+    return orderedGroups.map(([classId, className, group]) =>
+      '<div class="control-class-group"><div class="control-class-heading"><strong>' + esc(className) + '</strong><span>' + group.length + ' santri</span></div>' +
+      group.map(student => row(student.name || "Tanpa nama", action, student.id, student.classId, detailFor(student))).join("") +
+      '</div>'
+    ).join("");
+  };
   const section = (title, count, content, stateClass = "") =>
     '<details class="card control-detail-card ' + stateClass + '">' +
     '<summary><span>' + title + '</span><strong>' + count + '</strong></summary>' +
@@ -3545,7 +3607,15 @@ function renderControlDashboard(data) {
     section('Absensi Hari Ini · ' + esc(data.date), data.pendingClasses.length, classRows(data.pendingClasses), data.pendingClasses.length ? "is-warning" : "is-good") +
     section("Biodata Belum Lengkap", data.incomplete.length + " santri", studentRows(data.incomplete, "biodata"), data.incomplete.length ? "is-warning" : "is-good") +
     section('Belum Dinilai Membaca · ' + esc(data.month), data.missingReading.length + " santri", studentRows(data.missingReading, "reading"), data.missingReading.length ? "is-warning" : "is-good") +
+    section('Perkembangan Membaca · ' + esc(data.month), data.readingProgress.length + " santri", progressRows(data.readingProgress, "reading", student => "Halaman terakhir dinilai: " + student.farthestPage), data.readingProgress.length ? "is-good" : "") +
     section('Belum Dinilai Menulis · ' + esc(data.month), data.missingWriting.length + " santri", studentRows(data.missingWriting, "writing"), data.missingWriting.length ? "is-warning" : "is-good") +
+    (data.writingTargetProgress
+      ? section('Ketuntasan Target Menulis · ' + esc(data.month), data.writingTargetComplete.length + " dari " + data.writingTargetProgress.length + " santri tuntas",
+          progressRows(data.writingTargetIncomplete, "writing", student => "Halaman " + student.targetStart + "–" + student.targetEnd + " · " + student.completedCount + "/" + student.requiredPages + " halaman") +
+          (data.writingTargetComplete.length ? '<div class="control-class-group"><div class="control-class-heading"><strong>Target selesai</strong><span>' + data.writingTargetComplete.length + ' santri</span></div>' +
+          data.writingTargetComplete.map(student => row(student.name || "Tanpa nama", "writing", student.id, student.classId, "Target halaman " + student.targetStart + "–" + student.targetEnd + " selesai")).join("") + '</div>' : ''),
+          data.writingTargetIncomplete.length ? "is-warning" : "is-good")
+      : section('Ketuntasan Target Menulis · ' + esc(data.month), "—", '<p class="muted">Tidak ada pembagian target halaman tetap untuk bulan ini. Penilaian menulis mengikuti tugas papan tulis.</p>')) +
     '<p class="muted control-updated">Data diperbarui ' + new Date(data.loadedAt).toLocaleTimeString("id-ID") + '</p><button type="button" class="secondary full" id="refreshControlDashboard">Muat Ulang Ringkasan</button>';
   box.querySelectorAll("[data-control-action]").forEach(button => {
     button.addEventListener("click", () => openControlFollowUp(button.dataset.controlAction, button.dataset.studentId, button.dataset.classId));
