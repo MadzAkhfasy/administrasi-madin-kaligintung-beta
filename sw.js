@@ -1,4 +1,4 @@
-const CACHE = "administrasi-madin-beta-v62";
+const CACHE = "administrasi-madin-beta-v63";
 
 self.addEventListener("install", event => {
   self.skipWaiting();
@@ -10,7 +10,7 @@ self.addEventListener("install", event => {
         "./",
         "./index.html",
         "./style.css?v=63",
-        "./app.js?v=57",
+        "./app.js?v=58",
         "./recap-export.js?v=27",
         "./manifest.json",
         "./LOGO%20MADIN%20REMOVE%20BG.png",
